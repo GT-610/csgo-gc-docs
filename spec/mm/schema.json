@@ -1,0 +1,1458 @@
+{
+  "$comment": "MM/1 payload schemas. Normative source is spec/mm/messages.md; this file is the machine-checkable form of it. A conforming implementation must reject any payload that fails these schemas, using the error codes stated in messages.md. Verified by check.mjs (presence) and by schema.test.mjs (executability).",
+  "protocol": "mm/1",
+  "version": "1.0.0-draft",
+  "$defs": {
+    "account_id": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "steamid64": {
+      "type": "string",
+      "pattern": "^[0-9]{17}$"
+    },
+    "site": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "ip_port": {
+      "type": "string",
+      "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}:[0-9]{1,5}$"
+    },
+    "hex16": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "cid": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "server_ref": {
+      "type": "object",
+      "required": [
+        "server_id",
+        "address"
+      ],
+      "properties": {
+        "server_id": {
+          "$ref": "#/$defs/cid"
+        },
+        "address": {
+          "$ref": "#/$defs/ip_port"
+        },
+        "region": {
+          "type": "string"
+        },
+        "strict_identity": {
+          "type": "boolean"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "party_ref": {
+      "type": "object",
+      "required": [
+        "party_key",
+        "size"
+      ],
+      "properties": {
+        "party_key": {
+          "$ref": "#/$defs/site"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "team": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        }
+      }
+    },
+    "roster_member": {
+      "type": "object",
+      "required": [
+        "account_id",
+        "party_key",
+        "team"
+      ],
+      "properties": {
+        "account_id": {
+          "$ref": "#/$defs/account_id"
+        },
+        "party_key": {
+          "$ref": "#/$defs/site"
+        },
+        "team": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        }
+      }
+    },
+    "rank": {
+      "type": "object",
+      "required": [
+        "mode",
+        "value"
+      ],
+      "properties": {
+        "mode": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rd": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "messages": {
+    "session.open": {
+      "direction": "client_to_server",
+      "required": [
+        "role",
+        "client",
+        "auth"
+      ],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "agent",
+            "server"
+          ]
+        },
+        "client": {
+          "type": "object",
+          "required": [
+            "name",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          }
+        },
+        "caps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32
+        },
+        "auth": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "none",
+                "invite",
+                "server_key"
+              ]
+            },
+            "token": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "server_id": {
+              "$ref": "#/$defs/cid"
+            },
+            "nonce_sig": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        },
+        "identity": {
+          "type": "object",
+          "required": [
+            "account_id",
+            "claimed"
+          ],
+          "properties": {
+            "account_id": {
+              "$ref": "#/$defs/account_id"
+            },
+            "steamid64": {
+              "$ref": "#/$defs/steamid64"
+            },
+            "claimed": {
+              "type": "boolean",
+              "const": true
+            },
+            "region": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "prime": {
+              "type": "boolean"
+            },
+            "rank": {
+              "$ref": "#/$defs/rank"
+            }
+          }
+        },
+        "resume": {
+          "type": "object",
+          "required": [
+            "token"
+          ],
+          "properties": {
+            "token": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "cursor": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        }
+      },
+      "rules": [
+        "MM-MSG-011: role=agent with auth.kind=server_key is invalid",
+        "MM-MSG-013: identity.claimed must be true when identity is present",
+        "MM-MSG-015: resume.role must match the original session role"
+      ],
+      "constraints": [
+        {
+          "kind": "required_when",
+          "field": "identity",
+          "when": "role",
+          "equals": "agent",
+          "req": "MM-MSG-013"
+        }
+      ]
+    },
+    "session.close": {
+      "direction": "client_to_server",
+      "required": [],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "user_cancel",
+            "done",
+            "error"
+          ]
+        }
+      }
+    },
+    "session.ping": {
+      "direction": "client_to_server",
+      "required": [],
+      "properties": {},
+      "note": "MM-MSG-016: payload must be {} not null"
+    },
+    "queue.upsert": {
+      "direction": "client_to_server",
+      "required": [
+        "party_key",
+        "members",
+        "size",
+        "game_type",
+        "region"
+      ],
+      "properties": {
+        "party_key": {
+          "$ref": "#/$defs/site"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/account_id"
+          },
+          "minItems": 1,
+          "maxItems": 10,
+          "uniqueItems": true
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "game_type": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 67108863
+        },
+        "map_group": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "max_ping_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "ping_map": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          }
+        },
+        "prime": {
+          "type": "boolean"
+        },
+        "rank": {
+          "$ref": "#/$defs/rank"
+        },
+        "constraints": {
+          "type": "object",
+          "properties": {
+            "party_symmetry": {
+              "type": "string",
+              "enum": [
+                "preferred",
+                "required",
+                "ignore"
+              ],
+              "default": "preferred"
+            }
+          }
+        },
+        "stagger_until_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "rules": [
+        "MM-MSG-021: members.length must equal size",
+        "MM-MSG-020: members must have no duplicates",
+        "MM-MSG-024: members must match the existing entry for the same party_key"
+      ],
+      "constraints": [
+        {
+          "kind": "array_length_equals",
+          "array": "members",
+          "field": "size",
+          "req": "MM-MSG-021"
+        }
+      ]
+    },
+    "queue.leave": {
+      "direction": "client_to_server",
+      "required": [
+        "party_key",
+        "reason"
+      ],
+      "properties": {
+        "party_key": {
+          "$ref": "#/$defs/site"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "user_cancel",
+            "timeout",
+            "session_closed",
+            "match_found",
+            "source_switch"
+          ],
+          "tolerateUnknown": true,
+          "unknownFallback": "user_cancel"
+        }
+      }
+    },
+    "queue.state": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "entry_id",
+        "party_key",
+        "state",
+        "identity_level"
+      ],
+      "properties": {
+        "entry_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "party_key": {
+          "$ref": "#/$defs/site"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "matched",
+            "committed",
+            "live",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "eta_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pool": {
+          "type": "object",
+          "properties": {
+            "queued_parties": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "queued_players": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "servers_available": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "identity_level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "no_server",
+            "pool_abandoned",
+            "too_large_party",
+            "policy",
+            "stalled"
+          ]
+        },
+        "changed_at_ms": {
+          "type": "integer"
+        }
+      },
+      "rules": [
+        "MM-MSG-026: reason is required when state is failed or cancelled",
+        "MM-MSG-027: pool counters below 5 must be omitted"
+      ],
+      "constraints": [
+        {
+          "kind": "required_when",
+          "field": "reason",
+          "when": "state",
+          "in": [
+            "failed",
+            "cancelled"
+          ],
+          "req": "MM-MSG-026"
+        }
+      ]
+    },
+    "proposal": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "proposal_id",
+        "match_id",
+        "expires_in_ms",
+        "game_type",
+        "map",
+        "server",
+        "roster",
+        "parties"
+      ],
+      "properties": {
+        "proposal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "expires_in_ms": {
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 10000
+        },
+        "game_type": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "map": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "map_pool": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 16
+        },
+        "server": {
+          "$ref": "#/$defs/server_ref"
+        },
+        "roster": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roster_member"
+          },
+          "minItems": 2,
+          "maxItems": 20
+        },
+        "parties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/party_ref"
+          },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "rank_spread": {
+          "type": "integer"
+        },
+        "est_wait_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "rules": [
+        "MM-MSG-030: every roster party_key must appear in parties with matching size",
+        "MM-MSG-031: roster must be ordered team 0 first, then team 1",
+        "MM-MSG-032: map=lobby_mapveto requires map_pool",
+        "MM-MSG-034: roster length must match the game_type requirement"
+      ],
+      "constraints": [
+        {
+          "kind": "roster_parties_match",
+          "req": "MM-MSG-030"
+        },
+        {
+          "kind": "roster_team_order",
+          "req": "MM-MSG-031"
+        },
+        {
+          "kind": "map_pool_required_when",
+          "field": "map",
+          "value": "lobby_mapveto",
+          "requires": "map_pool",
+          "req": "MM-MSG-032"
+        }
+      ]
+    },
+    "proposal.accept": {
+      "direction": "client_to_server",
+      "required": [
+        "proposal_id",
+        "match_id"
+      ],
+      "properties": {
+        "proposal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "proposal.reject": {
+      "direction": "client_to_server",
+      "required": [
+        "proposal_id",
+        "reason"
+      ],
+      "properties": {
+        "proposal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "commit_pending",
+            "commit_elsewhere",
+            "policy",
+            "stale",
+            "malformed",
+            "roster_incomplete",
+            "user_declined",
+            "no_slot"
+          ],
+          "unknownFallback": "policy",
+          "tolerateUnknown": true
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "rules": [
+        "MM-MSG-036: an unregistered reason is tolerated and degraded to 'policy' (MM-PROP-024, INV-9); it is not a payload error"
+      ],
+      "constraints": []
+    },
+    "match.commit": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "match_id",
+        "proposal_id",
+        "reservation_token",
+        "server",
+        "map",
+        "game_type",
+        "roster",
+        "parties",
+        "encryption_key",
+        "join_deadline_ms",
+        "expires_in_ms"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "proposal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reservation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "server": {
+          "type": "object",
+          "required": [
+            "server_id",
+            "address"
+          ],
+          "properties": {
+            "server_id": {
+              "$ref": "#/$defs/cid"
+            },
+            "address": {
+              "$ref": "#/$defs/ip_port"
+            }
+          }
+        },
+        "map": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "game_type": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "roster": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roster_member"
+          },
+          "minItems": 2,
+          "maxItems": 20
+        },
+        "parties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/party_ref"
+          },
+          "minItems": 1,
+          "maxItems": 20
+        },
+        "ranks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "account_id",
+              "value"
+            ],
+            "properties": {
+              "account_id": {
+                "$ref": "#/$defs/account_id"
+              },
+              "value": {
+                "type": "integer"
+              },
+              "rd": {
+                "type": "integer"
+              },
+              "wins": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "encryption_key": {
+          "$ref": "#/$defs/hex16"
+        },
+        "draft": {
+          "type": "object",
+          "dropIfWrongType": true
+        },
+        "join_deadline_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 300000
+        },
+        "expires_in_ms": {
+          "type": "integer",
+          "minimum": 61000,
+          "maximum": 86400000
+        }
+      },
+      "rules": [
+        "MM-MSG-040: roster and parties order must match the accepted proposal",
+        "MM-MSG-041: draft must be an object; a non-object is dropped and logged, the commit still stands (INV-9). It must never be treated as an array",
+        "MM-MSG-043: expires_in_ms must be >= join_deadline_ms + 60000",
+        "MM-MSG-044: repeated commit for the same (match_id, party_key) must be identical",
+        "MM-MSG-047: expires_in_ms bounds the whole match from commit receipt to ended/aborted, so it must cover a full match, not just the join window"
+      ],
+      "constraints": [
+        {
+          "kind": "gte_field_plus",
+          "field": "expires_in_ms",
+          "other": "join_deadline_ms",
+          "plus": 60000,
+          "req": "MM-MSG-043"
+        }
+      ]
+    },
+    "match.abort": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "match_id",
+        "reason"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "roster_broken",
+            "cancelled",
+            "join_timeout",
+            "lease_expired",
+            "server_lost",
+            "team_abandon",
+            "admin",
+            "match_expired"
+          ],
+          "unknownFallback": "cancelled",
+          "tolerateUnknown": true
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "rules": [
+        "MM-MSG-045: an unregistered reason is tolerated and degraded to 'cancelled' (MM-COMMIT-007, INV-9); it is not a payload error"
+      ]
+    },
+    "match.live": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "match_id",
+        "joined"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "joined": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "match.ended": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "match_id",
+        "reason"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "team_abandon",
+            "admin",
+            "match_expired"
+          ],
+          "tolerateUnknown": true,
+          "unknownFallback": "admin"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "rules": [
+        "MM-MSG-070: the only event that moves an Agent from Live back to Idle; match.abort is for failure paths"
+      ]
+    },
+    "match.expiring": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "capability": "mm.cap.match_ttl",
+      "required": [
+        "match_id",
+        "expires_in_ms"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "expires_in_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "lease.release": {
+      "direction": "client_to_server",
+      "required": [
+        "match_id",
+        "reason"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "player_left",
+            "join_failed",
+            "timeout",
+            "not_committed"
+          ],
+          "tolerateUnknown": true,
+          "unknownFallback": "player_left"
+        }
+      }
+    },
+    "server.register": {
+      "direction": "client_to_server",
+      "required": [
+        "server_id",
+        "address",
+        "region",
+        "capacity",
+        "game_types",
+        "map_pool",
+        "strict_identity",
+        "sv_lan"
+      ],
+      "properties": {
+        "server_id": {
+          "$ref": "#/$defs/cid"
+        },
+        "address": {
+          "$ref": "#/$defs/ip_port"
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "hostname": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "slot_groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "default": [
+            "default"
+          ]
+        },
+        "game_types": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "map_pool": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "max_ping_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32
+        },
+        "strict_identity": {
+          "type": "boolean"
+        },
+        "sv_lan": {
+          "type": "boolean"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16
+        }
+      },
+      "rules": [
+        "MM-MSG-050: strict_identity=true with sv_lan=true is contradictory",
+        "MM-MSG-051: capacity must satisfy the minimum for each declared game_type"
+      ],
+      "constraints": [
+        {
+          "kind": "not_both_true",
+          "fields": [
+            "strict_identity",
+            "sv_lan"
+          ],
+          "req": "MM-MSG-050"
+        }
+      ]
+    },
+    "server.heartbeat": {
+      "direction": "client_to_server",
+      "required": [
+        "state",
+        "players",
+        "slot_groups"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "reserved",
+            "live",
+            "draining",
+            "unreachable"
+          ]
+        },
+        "players": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "current_match_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "slot_groups": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "state",
+              "capacity"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "idle",
+                  "reserved",
+                  "live",
+                  "draining"
+                ]
+              },
+              "capacity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              }
+            }
+          }
+        },
+        "map": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "rules": [
+        "MM-MSG-063: unreachable is a session-reachability value for the top-level state only; it must never appear in slot_groups[].state (MM-SRV-004, MM-VER-008)"
+      ]
+    },
+    "server.reserve": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "match_id",
+        "reservation_token",
+        "coordinator_id",
+        "slot_group",
+        "roster",
+        "game_type",
+        "map",
+        "encryption_key",
+        "expires_in_ms",
+        "join_deadline_ms"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reservation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "coordinator_id": {
+          "$ref": "#/$defs/cid"
+        },
+        "slot_group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "roster": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/account_id"
+          },
+          "minItems": 2,
+          "maxItems": 64
+        },
+        "game_type": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "map": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "encryption_key": {
+          "$ref": "#/$defs/hex16"
+        },
+        "expires_in_ms": {
+          "type": "integer",
+          "minimum": 5000,
+          "maximum": 120000
+        },
+        "join_deadline_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        }
+      },
+      "rules": [
+        "MM-MSG-054: join_deadline_ms must not exceed expires_in_ms; otherwise return nack(stale)"
+      ]
+    },
+    "server.reserve_ack": {
+      "direction": "client_to_server",
+      "required": [
+        "match_id",
+        "accepted",
+        "slot_group"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "accepted": {
+          "type": "boolean"
+        },
+        "slot_group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "lease_expires_in_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "already_reserved",
+            "map_not_in_pool",
+            "game_type_unsupported",
+            "capacity_mismatch",
+            "draining",
+            "roster_too_large",
+            "stale"
+          ],
+          "tolerateUnknown": true,
+          "unknownFallback": "draining"
+        }
+      },
+      "rules": [
+        "MM-MSG-055: reason is required when accepted=false and forbidden when accepted=true; a null reason counts as absent (MM-WIRE-124)",
+        "MM-MSG-060: lease_expires_in_ms must not exceed the requested expires_in_ms",
+        "MM-MSG-061: accepted=true must carry lease_expires_in_ms; without it a Coordinator cannot enforce MM-LEASE-024"
+      ],
+      "constraints": [
+        {
+          "kind": "required_when",
+          "field": "reason",
+          "when": "accepted",
+          "equals": false,
+          "req": "MM-MSG-055"
+        },
+        {
+          "kind": "forbidden_when",
+          "field": "reason",
+          "when": "accepted",
+          "equals": true,
+          "req": "MM-MSG-055"
+        },
+        {
+          "kind": "required_when",
+          "field": "lease_expires_in_ms",
+          "when": "accepted",
+          "equals": true,
+          "req": "MM-MSG-061"
+        }
+      ]
+    },
+    "server.release": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "match_id",
+        "reservation_token",
+        "coordinator_id",
+        "slot_group",
+        "reason"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reservation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "coordinator_id": {
+          "$ref": "#/$defs/cid"
+        },
+        "slot_group": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "roster_broken",
+            "cancelled",
+            "join_timeout",
+            "lease_expired",
+            "match_expired",
+            "admin"
+          ],
+          "tolerateUnknown": true,
+          "unknownFallback": "cancelled"
+        }
+      },
+      "rules": [
+        "MM-LEASE-040: the only Coordinator-to-Server channel that cancels a reservation; MM-SRV-006 forbids sending match.* to a Server"
+      ]
+    },
+    "server.roster_joined": {
+      "direction": "client_to_server",
+      "required": [
+        "match_id",
+        "reservation_token",
+        "joined"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reservation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "joined": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/account_id"
+          },
+          "maxItems": 64
+        },
+        "joined_at_ms": {
+          "type": "integer"
+        },
+        "unverified": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/account_id"
+          },
+          "maxItems": 64
+        }
+      },
+      "rules": [
+        "MM-MSG-056: joined must be observed connections, never an echo of the requested roster"
+      ]
+    },
+    "server.result": {
+      "direction": "client_to_server",
+      "required": [
+        "match_id",
+        "reservation_token",
+        "server_id",
+        "duration_ms",
+        "score",
+        "map",
+        "players",
+        "aborted",
+        "sig"
+      ],
+      "properties": {
+        "match_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reservation_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "server_id": {
+          "$ref": "#/$defs/cid"
+        },
+        "finished_at_ms": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "score": {
+          "type": "object",
+          "required": [
+            "team0",
+            "team1"
+          ],
+          "properties": {
+            "team0": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "team1": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "map": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "players": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "required": [
+              "account_id",
+              "team",
+              "kills",
+              "deaths",
+              "assists",
+              "abandoned"
+            ],
+            "properties": {
+              "account_id": {
+                "$ref": "#/$defs/account_id"
+              },
+              "team": {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              "kills": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "deaths": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "assists": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "disconnected_at_ms": {
+                "type": "integer"
+              },
+              "abandoned": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "aborted": {
+          "type": "boolean"
+        },
+        "abort_reason": {
+          "type": "string",
+          "enum": [
+            "team_abandon",
+            "join_timeout",
+            "admin",
+            "match_expired"
+          ]
+        },
+        "degraded": {
+          "type": "boolean"
+        },
+        "unverified_joins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/account_id"
+          },
+          "maxItems": 64
+        },
+        "sig": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 1024
+        }
+      },
+      "rules": [
+        "MM-MSG-057: players must cover the full roster; missing members count as 0 kills and abandoned=true",
+        "MM-MSG-058: sig covers every payload field except itself",
+        "MM-MSG-059: aborted=true without abort_reason is malformed; the Coordinator MUST NOT silently invent a reason",
+        "MM-MSG-062: degraded must be true whenever any player abandoned, or whenever unverified_joins is non-empty (MM-SEC-052, MM-SEC-053, MM-RESULT-021)"
+      ],
+      "constraints": [
+        {
+          "kind": "required_when",
+          "field": "abort_reason",
+          "when": "aborted",
+          "equals": true,
+          "req": "MM-MSG-059"
+        }
+      ]
+    },
+    "session.alive": {
+      "direction": "server_to_client",
+      "kind": "event",
+      "required": [
+        "expires_in_ms"
+      ],
+      "properties": {
+        "expires_in_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

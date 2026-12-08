@@ -1,0 +1,545 @@
+{
+  "$comment": "MM/1 machine-readable registry. Single source of truth for message types, error codes, capabilities, states, and reason enums. Must stay in sync with wire.md / coordinator.md / server.md / agent.md. Verified by a CI check (conformance.md §9).",
+  "protocol": "mm/1",
+  "spec_version": "1.0.0-draft",
+  "status": "draft",
+  "roles": [
+    "agent",
+    "server"
+  ],
+  "messages": [
+    {
+      "type": "session.open",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "wire.md#8.1",
+      "since": "1.0"
+    },
+    {
+      "type": "session.close",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "wire.md#8.4",
+      "since": "1.0"
+    },
+    {
+      "type": "session.ping",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "wire.md#8.2",
+      "since": "1.0"
+    },
+    {
+      "type": "session.alive",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "wire.md#10",
+      "since": "1.0"
+    },
+    {
+      "type": "queue.upsert",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "coordinator.md#3.1",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "queue.leave",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "coordinator.md#3.3",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "queue.state",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "coordinator.md#3.4",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "proposal",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "coordinator.md#4.2",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "proposal.accept",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "coordinator.md#4.3",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "proposal.reject",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "coordinator.md#4.3",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "match.commit",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "coordinator.md#5.2",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "match.abort",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "coordinator.md#5.3",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "match.live",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "coordinator.md#5.4",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "match.ended",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "coordinator.md#5.6",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "lease.release",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "coordinator.md#5.5",
+      "since": "1.0",
+      "role": "agent"
+    },
+    {
+      "type": "server.register",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "server.md#2.2",
+      "since": "1.0",
+      "role": "server"
+    },
+    {
+      "type": "server.heartbeat",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "server.md#3",
+      "since": "1.0",
+      "role": "server"
+    },
+    {
+      "type": "server.reserve",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "server.md#4.2",
+      "since": "1.0",
+      "role": "server"
+    },
+    {
+      "type": "server.reserve_ack",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "server.md#4.2",
+      "since": "1.0",
+      "role": "server"
+    },
+    {
+      "type": "server.release",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "server.md#4.4",
+      "since": "1.0",
+      "role": "server"
+    },
+    {
+      "type": "server.roster_joined",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "server.md#5.3",
+      "since": "1.0",
+      "role": "server"
+    },
+    {
+      "type": "server.result",
+      "direction": "client_to_server",
+      "kind": "command",
+      "doc": "server.md#7.2",
+      "since": "1.0",
+      "role": "server"
+    },
+    {
+      "type": "match.expiring",
+      "direction": "server_to_client",
+      "kind": "event",
+      "doc": "messages.md#5.1",
+      "since": "1.0",
+      "role": "agent",
+      "capability": "mm.cap.match_ttl"
+    }
+  ],
+  "errors": [
+    {
+      "code": "mm.bad_envelope",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.bad_payload",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.unsupported",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.unsupported_version",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.unauthenticated",
+      "http": 401,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.forbidden",
+      "http": 403,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.not_found",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.id_conflict",
+      "http": 409,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.state_conflict",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0",
+      "detail": "state, reason"
+    },
+    {
+      "code": "mm.stale",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.commit_pending",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.already_committed",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.over_capacity",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.policy",
+      "http": 200,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.rate_limited",
+      "http": 429,
+      "retryable": true,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.busy",
+      "http": 503,
+      "retryable": true,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.maintenance",
+      "http": 503,
+      "retryable": true,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.payload_too_large",
+      "http": 413,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.cursor_expired",
+      "http": 410,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.session_expired",
+      "http": 401,
+      "retryable": false,
+      "since": "1.0"
+    },
+    {
+      "code": "mm.internal",
+      "http": 500,
+      "retryable": true,
+      "since": "1.0"
+    }
+  ],
+  "capabilities": [
+    {
+      "name": "mm.cap.multi_source",
+      "since": "1.0",
+      "doc": "README.md#9.1"
+    },
+    {
+      "name": "mm.cap.parallel_queue",
+      "since": "1.0",
+      "doc": "README.md#9.1"
+    },
+    {
+      "name": "mm.cap.draft",
+      "since": "1.0",
+      "doc": "README.md#9.1"
+    },
+    {
+      "name": "mm.cap.strict_identity",
+      "since": "1.0",
+      "doc": "README.md#9.1"
+    },
+    {
+      "name": "mm.cap.backfill",
+      "since": "1.0",
+      "doc": "README.md#9.1",
+      "status": "reserved"
+    },
+    {
+      "name": "mm.cap.federation",
+      "since": "2.0",
+      "doc": "README.md#9.1",
+      "status": "reserved",
+      "negotiable_in": "2.0"
+    },
+    {
+      "name": "mm.cap.match_ttl",
+      "since": "1.0",
+      "doc": "README.md#9.1",
+      "status": "reserved"
+    }
+  ],
+  "entry_states": [
+    "queued",
+    "matched",
+    "committed",
+    "live",
+    "failed",
+    "cancelled"
+  ],
+  "entry_terminal_states": [
+    "failed",
+    "cancelled"
+  ],
+  "match_states": [
+    "packed",
+    "leased",
+    "proposed",
+    "committing",
+    "committed",
+    "live",
+    "ended",
+    "aborted"
+  ],
+  "slot_group_states": [
+    "idle",
+    "reserved",
+    "live",
+    "draining"
+  ],
+  "heartbeat_states": [
+    "idle",
+    "reserved",
+    "live",
+    "draining",
+    "unreachable"
+  ],
+  "reject_reasons": [
+    "commit_pending",
+    "commit_elsewhere",
+    "policy",
+    "stale",
+    "malformed",
+    "roster_incomplete",
+    "user_declined",
+    "no_slot"
+  ],
+  "reserve_nack_reasons": [
+    "already_reserved",
+    "map_not_in_pool",
+    "game_type_unsupported",
+    "capacity_mismatch",
+    "draining",
+    "roster_too_large",
+    "stale"
+  ],
+  "abort_reasons": [
+    "roster_broken",
+    "cancelled",
+    "join_timeout",
+    "lease_expired",
+    "server_lost",
+    "team_abandon",
+    "admin",
+    "match_expired"
+  ],
+  "match_end_reasons": [
+    "completed",
+    "team_abandon",
+    "admin",
+    "match_expired"
+  ],
+  "release_reasons": [
+    "roster_broken",
+    "cancelled",
+    "join_timeout",
+    "lease_expired",
+    "match_expired",
+    "admin"
+  ],
+  "entry_fail_reasons": [
+    "no_server",
+    "pool_abandoned",
+    "too_large_party",
+    "policy",
+    "stalled"
+  ],
+  "leave_reasons": [
+    "user_cancel",
+    "timeout",
+    "session_closed",
+    "match_found",
+    "source_switch"
+  ],
+  "game_types": {
+    "classic_competitive": {
+      "game": 8,
+      "required_players": 10,
+      "teams": 2,
+      "supported": true
+    },
+    "wingman": {
+      "game": 10,
+      "required_players": 4,
+      "teams": 2,
+      "supported": false
+    },
+    "classic_casual": {
+      "game": 7,
+      "required_players": 20,
+      "teams": 2,
+      "supported": false
+    },
+    "arms_race": {
+      "game": 6,
+      "required_players": 16,
+      "teams": 0,
+      "supported": false
+    },
+    "demolition": {
+      "game": 5,
+      "required_players": 10,
+      "teams": 2,
+      "supported": false
+    },
+    "deathmatch": {
+      "game": 1,
+      "required_players": 16,
+      "teams": 0,
+      "supported": false
+    }
+  },
+  "defaults": {
+    "session_expires_ms": 300000,
+    "event_timeout_ms": 25000,
+    "event_timeout_max_ms": 30000,
+    "queue_ttl_ms": 30000,
+    "heartbeat_interval_ms": 10000,
+    "server_dead_after_misses": 3,
+    "proposal_ttl_ms": 5000,
+    "proposal_ttl_min_ms": 500,
+    "proposal_ttl_max_ms": 10000,
+    "arbitration_ms": 750,
+    "commit_timeout_ms": 3000,
+    "lease_initial_ttl_ms": 10000,
+    "lease_committed_ttl_ms": 60000,
+    "join_deadline_ms": 45000,
+    "match_expires_ms": 7200000,
+    "abandon_threshold_ms": 120000,
+    "starvation_threshold_ms": 300000,
+    "idempotency_ttl_ms": 600000,
+    "event_retention_ms": 600000,
+    "event_retention_count": 4096,
+    "max_body_bytes": 65536,
+    "max_party": 10,
+    "max_entries_per_session": 8,
+    "poll_timeout_ms": 25000,
+    "lease_join_slack_ms": 15000,
+    "arbitration_ms_max": 2000,
+    "handoff_grace_ms": 10000,
+    "reserve_ttl_min_ms": 5000,
+    "reserve_ttl_max_ms": 120000,
+    "fallback_after_ms": 60000,
+    "eta_ceiling_ms": 600000,
+    "shadow_penalty": -1000
+  },
+  "identifiers": {
+    "player": "account_id",
+    "player_derivation": "account_id = steamid & 0xFFFFFFFF",
+    "player_wire_type": "int (uint32 range)",
+    "steamid64_usage": "optional, audit and ban lists only, never used for matching"
+  },
+  "state_conflict_reasons": [
+    "members_immutable",
+    "match_running",
+    "in_progress",
+    "state_conflict"
+  ],
+  "lease_release_reasons": [
+    "player_left",
+    "join_failed",
+    "timeout",
+    "not_committed"
+  ]
+}

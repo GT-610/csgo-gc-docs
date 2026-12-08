@@ -5,6 +5,9 @@
   "scripts": {
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
+    "spec:check": "node spec/mm/all-checks.mjs",
+    "spec:vectors": "node spec/mm/vectors.mjs",
+    "spec:sim": "node spec/mm/sim.mjs",
     "docs:preview": "bun run docs:build && vitepress preview docs",
     "deploy": "bun run docs:build && wrangler deploy",
     "preview": "bun run docs:build && wrangler dev"

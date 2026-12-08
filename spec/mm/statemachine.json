@@ -1,0 +1,1559 @@
+{
+  "$comment": "MM/1 state machines as data. This is the machine-readable form of state-machines.md. Each transition is {state, on, action, to}. action meanings: handle = process per the message definition; reject = reply mm.state_conflict with `reason`; ignore = log and change nothing; impossible = must never occur, treat as a peer bug. Verified against state-machines.md by sm-check.mjs, and exercised by sm-vectors.mjs.",
+  "protocol": "mm/1",
+  "version": "1.0.0-draft",
+  "roles": {
+    "agent": {
+      "initial": "Idle",
+      "terminals": [],
+      "states": [
+        "Idle",
+        "Joining",
+        "Queued",
+        "ProposalPending",
+        "Committing",
+        "Reserved",
+        "Handoff",
+        "Live",
+        "Cooldown"
+      ],
+      "holds_commit": {
+        "Committing": "candidate",
+        "Reserved": "held",
+        "Handoff": "held",
+        "Live": "held"
+      },
+      "timeout_events": [
+        "timeout_no_source",
+        "window_closed_with_candidate",
+        "window_closed_without_candidate",
+        "timeout_commit",
+        "timeout_publish",
+        "timeout_handoff",
+        "cooldown_elapsed",
+        "source_accepted"
+      ],
+      "publish_events": [
+        "reservation_published",
+        "roster_confirmed",
+        "match.ended"
+      ]
+    },
+    "coordinator_entry": {
+      "initial": "queued",
+      "terminals": [
+        "failed",
+        "cancelled"
+      ],
+      "states": [
+        "queued",
+        "matched",
+        "committed",
+        "live",
+        "failed",
+        "cancelled"
+      ],
+      "advance_events": [
+        "matched",
+        "all_parties_accepted",
+        "all_joined",
+        "pool_failed",
+        "match.ended",
+        "match_aborted"
+      ]
+    },
+    "coordinator_match": {
+      "initial": "packed",
+      "terminals": [
+        "ended",
+        "aborted"
+      ],
+      "states": [
+        "packed",
+        "leased",
+        "proposed",
+        "committing",
+        "committed",
+        "live",
+        "ended",
+        "aborted"
+      ],
+      "advance_events": [
+        "proposal_sent",
+        "lease_expired",
+        "all_accepted",
+        "any_rejected",
+        "commits_sent",
+        "send_failed",
+        "join_timeout",
+        "proposal_expired",
+        "commit_timeout"
+      ]
+    },
+    "server_slot_group": {
+      "initial": "idle",
+      "terminals": [],
+      "states": [
+        "idle",
+        "reserved",
+        "live",
+        "draining"
+      ],
+      "admin_events": [
+        "begin_draining",
+        "draining_complete"
+      ],
+      "release_events": [
+        "server_release",
+        "lease_expired"
+      ]
+    }
+  },
+  "transitions": {
+    "agent": [
+      {
+        "state": "Idle",
+        "on": "client.matchmaking_start",
+        "action": "handle",
+        "to": "Joining",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Idle",
+        "on": "client.matchmaking_stop",
+        "action": "ignore",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Idle",
+        "on": "proposal",
+        "action": "reject",
+        "reason": "policy",
+        "req": "MM-SM-020"
+      },
+      {
+        "state": "Idle",
+        "on": "match.commit",
+        "action": "handle",
+        "req": "MM-SM-022",
+        "to": "Idle",
+        "note": "unmatched commit: send lease.release(reason=not_committed), do not apply"
+      },
+      {
+        "state": "Idle",
+        "on": "match.abort",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Idle",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Idle",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Idle",
+        "on": "queue.state",
+        "action": "ignore",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Joining",
+        "on": "client.matchmaking_start",
+        "action": "reject",
+        "reason": "in_progress",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Joining",
+        "on": "client.matchmaking_stop",
+        "action": "handle",
+        "to": "Idle",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Joining",
+        "on": "proposal",
+        "action": "ignore",
+        "req": "MM-SM-020"
+      },
+      {
+        "state": "Joining",
+        "on": "match.commit",
+        "action": "handle",
+        "req": "MM-SM-022",
+        "to": "Joining",
+        "note": "unmatched commit: send lease.release(reason=not_committed), do not apply"
+      },
+      {
+        "state": "Joining",
+        "on": "match.abort",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Joining",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Joining",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Joining",
+        "on": "queue.state",
+        "action": "handle",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Queued",
+        "on": "client.matchmaking_start",
+        "action": "ignore",
+        "req": "MM-SM-012"
+      },
+      {
+        "state": "Queued",
+        "on": "client.matchmaking_stop",
+        "action": "handle",
+        "to": "Idle",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Queued",
+        "on": "proposal",
+        "action": "handle",
+        "to": "ProposalPending",
+        "req": "MM-SM-020"
+      },
+      {
+        "state": "Queued",
+        "on": "match.commit",
+        "action": "handle",
+        "req": "MM-SM-022",
+        "to": "Queued",
+        "note": "unmatched commit: send lease.release(reason=not_committed), do not apply"
+      },
+      {
+        "state": "Queued",
+        "on": "match.abort",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Queued",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Queued",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Queued",
+        "on": "queue.state",
+        "action": "handle",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "client.matchmaking_start",
+        "action": "ignore",
+        "req": "MM-SM-012"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "client.matchmaking_stop",
+        "action": "handle",
+        "to": "Idle",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "proposal",
+        "action": "handle",
+        "req": "MM-AGENT-031"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "match.commit",
+        "action": "handle",
+        "req": "MM-SM-022",
+        "to": "ProposalPending",
+        "note": "unmatched commit: send lease.release(reason=not_committed), do not apply"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "match.abort",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "queue.state",
+        "action": "handle",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Committing",
+        "on": "client.matchmaking_start",
+        "action": "ignore",
+        "req": "MM-SM-012"
+      },
+      {
+        "state": "Committing",
+        "on": "client.matchmaking_stop",
+        "action": "handle",
+        "to": "Idle",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Committing",
+        "on": "proposal",
+        "action": "reject",
+        "reason": "commit_pending",
+        "req": "MM-SM-021"
+      },
+      {
+        "state": "Committing",
+        "on": "match.commit",
+        "action": "handle",
+        "to": "Reserved",
+        "req": "MM-SM-022"
+      },
+      {
+        "state": "Committing",
+        "on": "match.abort",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-023"
+      },
+      {
+        "state": "Committing",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Committing",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Committing",
+        "on": "queue.state",
+        "action": "ignore",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Reserved",
+        "on": "client.matchmaking_start",
+        "action": "ignore",
+        "req": "MM-AGENT-012"
+      },
+      {
+        "state": "Reserved",
+        "on": "client.matchmaking_stop",
+        "action": "handle",
+        "to": "Idle",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Reserved",
+        "on": "proposal",
+        "action": "reject",
+        "reason": "commit_pending",
+        "req": "MM-SM-021"
+      },
+      {
+        "state": "Reserved",
+        "on": "match.commit",
+        "action": "handle",
+        "req": "MM-SM-022"
+      },
+      {
+        "state": "Reserved",
+        "on": "match.abort",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-023"
+      },
+      {
+        "state": "Reserved",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Reserved",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Reserved",
+        "on": "queue.state",
+        "action": "ignore",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Handoff",
+        "on": "client.matchmaking_start",
+        "action": "ignore",
+        "req": "MM-AGENT-012"
+      },
+      {
+        "state": "Handoff",
+        "on": "client.matchmaking_stop",
+        "action": "handle",
+        "to": "Idle",
+        "emits": [
+          "lease_release"
+        ],
+        "req": "MM-SM-011"
+      },
+      {
+        "state": "Handoff",
+        "on": "proposal",
+        "action": "reject",
+        "reason": "commit_pending",
+        "req": "MM-SM-021"
+      },
+      {
+        "state": "Handoff",
+        "on": "match.commit",
+        "action": "ignore",
+        "req": "MM-SM-022"
+      },
+      {
+        "state": "Handoff",
+        "on": "match.abort",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-023"
+      },
+      {
+        "state": "Handoff",
+        "on": "match.live",
+        "action": "handle",
+        "to": "Live",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Handoff",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Handoff",
+        "on": "queue.state",
+        "action": "ignore",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Live",
+        "on": "client.matchmaking_start",
+        "action": "ignore",
+        "req": "MM-AGENT-012"
+      },
+      {
+        "state": "Live",
+        "on": "client.matchmaking_stop",
+        "action": "reject",
+        "reason": "match_running",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Live",
+        "on": "proposal",
+        "action": "reject",
+        "reason": "commit_pending",
+        "req": "MM-SM-021"
+      },
+      {
+        "state": "Live",
+        "on": "match.commit",
+        "action": "ignore",
+        "req": "MM-SM-022"
+      },
+      {
+        "state": "Live",
+        "on": "match.abort",
+        "action": "handle",
+        "to": "Cooldown",
+        "req": "MM-SM-023"
+      },
+      {
+        "state": "Live",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Live",
+        "on": "match.expiring",
+        "action": "handle",
+        "req": "MM-COMMIT-033"
+      },
+      {
+        "state": "Live",
+        "on": "queue.state",
+        "action": "ignore",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Cooldown",
+        "on": "client.matchmaking_start",
+        "action": "handle",
+        "to": "Joining",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Cooldown",
+        "on": "client.matchmaking_stop",
+        "action": "ignore",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Cooldown",
+        "on": "proposal",
+        "action": "reject",
+        "reason": "policy",
+        "req": "MM-SM-020"
+      },
+      {
+        "state": "Cooldown",
+        "on": "match.commit",
+        "action": "handle",
+        "req": "MM-SM-022",
+        "to": "Cooldown",
+        "note": "unmatched commit: send lease.release(reason=not_committed), do not apply"
+      },
+      {
+        "state": "Cooldown",
+        "on": "match.abort",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Cooldown",
+        "on": "match.live",
+        "action": "ignore",
+        "req": "MM-SM-024"
+      },
+      {
+        "state": "Cooldown",
+        "on": "match.expiring",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "Cooldown",
+        "on": "queue.state",
+        "action": "ignore",
+        "req": "MM-SM-025"
+      },
+      {
+        "state": "Joining",
+        "on": "timeout_no_source",
+        "action": "handle",
+        "to": "Cooldown",
+        "req": "MM-SM-030"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "window_closed_with_candidate",
+        "action": "handle",
+        "to": "Committing",
+        "req": "MM-SM-030"
+      },
+      {
+        "state": "ProposalPending",
+        "on": "window_closed_without_candidate",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-034"
+      },
+      {
+        "state": "Committing",
+        "on": "timeout_commit",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-030"
+      },
+      {
+        "state": "Reserved",
+        "on": "timeout_publish",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-030"
+      },
+      {
+        "state": "Handoff",
+        "on": "timeout_handoff",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-031"
+      },
+      {
+        "state": "Live",
+        "on": "match.ended",
+        "action": "handle",
+        "to": "Idle",
+        "req": "MM-MSG-070"
+      },
+      {
+        "state": "Cooldown",
+        "on": "cooldown_elapsed",
+        "action": "handle",
+        "to": "Idle",
+        "req": "MM-SM-030"
+      },
+      {
+        "state": "Joining",
+        "on": "source_accepted",
+        "action": "handle",
+        "to": "Queued",
+        "req": "MM-SM-010"
+      },
+      {
+        "state": "Reserved",
+        "on": "reservation_published",
+        "action": "handle",
+        "to": "Handoff",
+        "req": "MM-AGENT-093"
+      },
+      {
+        "state": "Handoff",
+        "on": "roster_confirmed",
+        "action": "handle",
+        "to": "Live",
+        "req": "MM-COMMIT-030"
+      }
+    ],
+    "coordinator_entry": [
+      {
+        "state": "queued",
+        "on": "queue.upsert_same",
+        "action": "handle",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "queued",
+        "on": "queue.upsert_members",
+        "action": "reject",
+        "reason": "members_immutable",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "queued",
+        "on": "queue.leave",
+        "action": "handle",
+        "to": "cancelled",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "queued",
+        "on": "proposal.accept",
+        "action": "reject",
+        "reason": "stale",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "queued",
+        "on": "proposal.reject",
+        "action": "ignore",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "queued",
+        "on": "lease.release",
+        "action": "ignore",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "matched",
+        "on": "queue.upsert_same",
+        "action": "handle",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "matched",
+        "on": "queue.upsert_members",
+        "action": "reject",
+        "reason": "members_immutable",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "matched",
+        "on": "queue.leave",
+        "action": "handle",
+        "to": "cancelled",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "matched",
+        "on": "proposal.accept",
+        "action": "handle",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "matched",
+        "on": "proposal.reject",
+        "action": "handle",
+        "req": "MM-SM-035",
+        "to": "queued"
+      },
+      {
+        "state": "matched",
+        "on": "lease.release",
+        "action": "ignore",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "committed",
+        "on": "queue.upsert_same",
+        "action": "handle",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "committed",
+        "on": "queue.upsert_members",
+        "action": "reject",
+        "reason": "members_immutable",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "committed",
+        "on": "queue.leave",
+        "action": "handle",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "committed",
+        "on": "proposal.accept",
+        "action": "ignore",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "committed",
+        "on": "proposal.reject",
+        "action": "ignore",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "committed",
+        "on": "lease.release",
+        "action": "handle",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "live",
+        "on": "queue.upsert_same",
+        "action": "ignore",
+        "req": "MM-SM-042"
+      },
+      {
+        "state": "live",
+        "on": "queue.upsert_members",
+        "action": "reject",
+        "reason": "members_immutable",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "live",
+        "on": "queue.leave",
+        "action": "handle",
+        "req": "MM-SM-042"
+      },
+      {
+        "state": "live",
+        "on": "proposal.accept",
+        "action": "ignore",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "live",
+        "on": "proposal.reject",
+        "action": "ignore",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "live",
+        "on": "lease.release",
+        "action": "reject",
+        "reason": "state_conflict",
+        "req": "MM-SM-040"
+      },
+      {
+        "state": "failed",
+        "on": "queue.upsert_same",
+        "action": "new_entry",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "failed",
+        "on": "queue.upsert_members",
+        "action": "new_entry",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "failed",
+        "on": "queue.leave",
+        "action": "handle",
+        "req": "MM-SM-043"
+      },
+      {
+        "state": "failed",
+        "on": "proposal.accept",
+        "action": "reject",
+        "reason": "stale",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "failed",
+        "on": "proposal.reject",
+        "action": "ignore",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "failed",
+        "on": "lease.release",
+        "action": "ignore",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "cancelled",
+        "on": "queue.upsert_same",
+        "action": "new_entry",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "cancelled",
+        "on": "queue.upsert_members",
+        "action": "new_entry",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "cancelled",
+        "on": "queue.leave",
+        "action": "handle",
+        "req": "MM-SM-043"
+      },
+      {
+        "state": "cancelled",
+        "on": "proposal.accept",
+        "action": "reject",
+        "reason": "stale",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "cancelled",
+        "on": "proposal.reject",
+        "action": "ignore",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "cancelled",
+        "on": "lease.release",
+        "action": "ignore",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "queued",
+        "on": "matched",
+        "action": "handle",
+        "to": "matched",
+        "req": "MM-PROP-023"
+      },
+      {
+        "state": "matched",
+        "on": "all_parties_accepted",
+        "action": "handle",
+        "to": "committed",
+        "req": "MM-COMMIT-001"
+      },
+      {
+        "state": "committed",
+        "on": "all_joined",
+        "action": "handle",
+        "to": "live",
+        "req": "MM-COMMIT-030"
+      },
+      {
+        "state": "queued",
+        "on": "pool_failed",
+        "action": "handle",
+        "to": "failed",
+        "req": "MM-QUEUE-034"
+      },
+      {
+        "state": "live",
+        "on": "match.ended",
+        "action": "handle",
+        "to": "queued",
+        "req": "MM-COMMIT-036"
+      },
+      {
+        "state": "matched",
+        "on": "match_aborted",
+        "action": "handle",
+        "to": "queued",
+        "req": "MM-PROP-053"
+      },
+      {
+        "state": "committed",
+        "on": "match_aborted",
+        "action": "handle",
+        "to": "queued",
+        "req": "MM-COMMIT-042"
+      },
+      {
+        "state": "queued",
+        "on": "match_aborted",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "queued",
+        "on": "match.ended",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "matched",
+        "on": "match.ended",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "committed",
+        "on": "match.ended",
+        "action": "handle",
+        "to": "queued",
+        "req": "MM-COMMIT-036"
+      },
+      {
+        "state": "failed",
+        "on": "match.ended",
+        "action": "ignore",
+        "req": "MM-SM-041"
+      },
+      {
+        "state": "cancelled",
+        "on": "match.ended",
+        "action": "ignore",
+        "req": "MM-SM-041"
+      }
+    ],
+    "coordinator_match": [
+      {
+        "state": "aborted",
+        "on": "heartbeat_timeout",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "aborted",
+        "on": "reserve_ack_nack",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "aborted",
+        "on": "reserve_ack_ok",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "aborted",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "aborted",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-052"
+      },
+      {
+        "state": "committed",
+        "on": "heartbeat_timeout",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "server_lost",
+        "req": "MM-SM-051"
+      },
+      {
+        "state": "committed",
+        "on": "reserve_ack_nack",
+        "action": "impossible",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "committed",
+        "on": "reserve_ack_ok",
+        "action": "ignore",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "committed",
+        "on": "roster_joined",
+        "action": "handle",
+        "to": "live",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "committed",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-052"
+      },
+      {
+        "state": "committing",
+        "on": "heartbeat_timeout",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "server_lost",
+        "req": "MM-SM-051"
+      },
+      {
+        "state": "committing",
+        "on": "reserve_ack_nack",
+        "action": "impossible",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "committing",
+        "on": "reserve_ack_ok",
+        "action": "ignore",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "committing",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "committing",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-052"
+      },
+      {
+        "state": "ended",
+        "on": "heartbeat_timeout",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "ended",
+        "on": "reserve_ack_nack",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "ended",
+        "on": "reserve_ack_ok",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "ended",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-053"
+      },
+      {
+        "state": "ended",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-052"
+      },
+      {
+        "state": "leased",
+        "on": "heartbeat_timeout",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "server_lost",
+        "req": "MM-SM-051"
+      },
+      {
+        "state": "leased",
+        "on": "reserve_ack_nack",
+        "action": "impossible",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "leased",
+        "on": "reserve_ack_ok",
+        "action": "ignore",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "leased",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "leased",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-052"
+      },
+      {
+        "state": "live",
+        "on": "heartbeat_timeout",
+        "action": "ignore",
+        "req": "MM-SM-051"
+      },
+      {
+        "state": "live",
+        "on": "reserve_ack_nack",
+        "action": "impossible",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "live",
+        "on": "reserve_ack_ok",
+        "action": "ignore",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "live",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "live",
+        "on": "server_result",
+        "action": "handle",
+        "to": "ended",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "packed",
+        "on": "heartbeat_timeout",
+        "action": "ignore",
+        "req": "MM-SM-051"
+      },
+      {
+        "state": "packed",
+        "on": "reserve_ack_nack",
+        "action": "handle",
+        "to": "aborted",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "packed",
+        "on": "reserve_ack_ok",
+        "action": "handle",
+        "to": "leased",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "packed",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "packed",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-052"
+      },
+      {
+        "state": "proposed",
+        "on": "heartbeat_timeout",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "server_lost",
+        "req": "MM-SM-051"
+      },
+      {
+        "state": "proposed",
+        "on": "reserve_ack_nack",
+        "action": "impossible",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "proposed",
+        "on": "reserve_ack_ok",
+        "action": "ignore",
+        "req": "MM-SM-050"
+      },
+      {
+        "state": "proposed",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "proposed",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-052"
+      }
+    ],
+    "server_slot_group": [
+      {
+        "state": "idle",
+        "on": "reserve_new",
+        "action": "handle",
+        "to": "reserved",
+        "req": "MM-SM-060"
+      },
+      {
+        "state": "idle",
+        "on": "reserve_renew",
+        "action": "ignore",
+        "req": "MM-SM-061"
+      },
+      {
+        "state": "idle",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "idle",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-062"
+      },
+      {
+        "state": "reserved",
+        "on": "reserve_new",
+        "action": "reject",
+        "reason": "already_reserved",
+        "req": "MM-SM-060"
+      },
+      {
+        "state": "reserved",
+        "on": "reserve_renew",
+        "action": "handle",
+        "req": "MM-SM-061"
+      },
+      {
+        "state": "reserved",
+        "on": "roster_joined",
+        "action": "handle",
+        "to": "live",
+        "req": "MM-SM-062"
+      },
+      {
+        "state": "reserved",
+        "on": "server_result",
+        "action": "ignore",
+        "req": "MM-SM-062"
+      },
+      {
+        "state": "live",
+        "on": "reserve_new",
+        "action": "reject",
+        "reason": "already_reserved",
+        "req": "MM-SM-060"
+      },
+      {
+        "state": "live",
+        "on": "reserve_renew",
+        "action": "ignore",
+        "req": "MM-SM-061"
+      },
+      {
+        "state": "live",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "live",
+        "on": "server_result",
+        "action": "handle",
+        "to": "idle",
+        "req": "MM-SM-062"
+      },
+      {
+        "state": "draining",
+        "on": "reserve_new",
+        "action": "reject",
+        "reason": "draining",
+        "req": "MM-SM-063"
+      },
+      {
+        "state": "draining",
+        "on": "reserve_renew",
+        "action": "ignore",
+        "req": "MM-SM-063"
+      },
+      {
+        "state": "draining",
+        "on": "roster_joined",
+        "action": "ignore",
+        "req": "MM-SM-063"
+      },
+      {
+        "state": "draining",
+        "on": "server_result",
+        "action": "handle",
+        "req": "MM-SM-063"
+      },
+      {
+        "state": "idle",
+        "on": "begin_draining",
+        "action": "handle",
+        "to": "draining",
+        "req": "MM-SM-063"
+      },
+      {
+        "state": "live",
+        "on": "begin_draining",
+        "action": "handle",
+        "to": "draining",
+        "req": "MM-SM-063"
+      },
+      {
+        "state": "draining",
+        "on": "draining_complete",
+        "action": "handle",
+        "to": "idle",
+        "req": "MM-SM-063"
+      },
+      {
+        "state": "idle",
+        "on": "server_release",
+        "action": "ignore",
+        "req": "MM-LEASE-042"
+      },
+      {
+        "state": "reserved",
+        "on": "server_release",
+        "action": "handle",
+        "to": "idle",
+        "req": "MM-LEASE-040"
+      },
+      {
+        "state": "live",
+        "on": "server_release",
+        "action": "ignore",
+        "req": "MM-LEASE-044"
+      },
+      {
+        "state": "draining",
+        "on": "server_release",
+        "action": "ignore",
+        "req": "MM-LEASE-042"
+      },
+      {
+        "state": "idle",
+        "on": "lease_expired",
+        "action": "ignore",
+        "req": "MM-LEASE-042"
+      },
+      {
+        "state": "reserved",
+        "on": "lease_expired",
+        "action": "handle",
+        "to": "idle",
+        "req": "MM-LEASE-041"
+      },
+      {
+        "state": "live",
+        "on": "lease_expired",
+        "action": "ignore",
+        "req": "MM-LEASE-044"
+      },
+      {
+        "state": "draining",
+        "on": "lease_expired",
+        "action": "ignore",
+        "req": "MM-LEASE-041"
+      }
+    ],
+    "coordinator_match_advance": [
+      {
+        "state": "leased",
+        "on": "proposal_sent",
+        "action": "handle",
+        "to": "proposed",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "leased",
+        "on": "lease_expired",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "lease_expired",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "proposed",
+        "on": "all_accepted",
+        "action": "handle",
+        "to": "committing",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "proposed",
+        "on": "any_rejected",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "roster_broken",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "committing",
+        "on": "commits_sent",
+        "action": "handle",
+        "to": "committed",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "committing",
+        "on": "send_failed",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "cancelled",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "committed",
+        "on": "join_timeout",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "join_timeout",
+        "req": "MM-SM-054"
+      },
+      {
+        "state": "committed",
+        "on": "expired",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "match_expired",
+        "req": "MM-COMMIT-034"
+      },
+      {
+        "state": "live",
+        "on": "expired",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "match_expired",
+        "req": "MM-COMMIT-034"
+      },
+      {
+        "state": "proposed",
+        "on": "proposal_expired",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "roster_broken",
+        "req": "MM-PROP-030"
+      },
+      {
+        "state": "committing",
+        "on": "commit_timeout",
+        "action": "handle",
+        "to": "aborted",
+        "abort_reason": "cancelled",
+        "req": "MM-COMMIT-020"
+      },
+      {
+        "state": "leased",
+        "on": "proposal_expired",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "committed",
+        "on": "proposal_expired",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "committing",
+        "on": "proposal_expired",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "live",
+        "on": "proposal_expired",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "proposed",
+        "on": "commit_timeout",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "leased",
+        "on": "commit_timeout",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "committed",
+        "on": "commit_timeout",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "live",
+        "on": "commit_timeout",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "packed",
+        "on": "proposal_expired",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      },
+      {
+        "state": "packed",
+        "on": "commit_timeout",
+        "action": "ignore",
+        "req": "MM-SM-004"
+      }
+    ]
+  },
+  "actions": {
+    "handle": "process per the message definition; to = resulting state",
+    "reject": "reply mm.state_conflict with reason; state unchanged",
+    "ignore": "log and change nothing",
+    "impossible": "must never occur; indicates a peer bug",
+    "new_entry": "create a fresh entry for this party_key; the current entry stays terminal"
+  }
+}

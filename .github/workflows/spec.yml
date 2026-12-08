@@ -1,0 +1,40 @@
+name: Spec
+
+on:
+  push:
+    paths:
+      - "spec/**"
+      - "design/**"
+      - "package.json"
+      - ".github/workflows/spec.yml"
+  pull_request:
+    paths:
+      - "spec/**"
+      - "design/**"
+      - "package.json"
+      - ".github/workflows/spec.yml"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # Six independent groups: doc/registry consistency, schema/prose
+      # agreement, executable payload vectors, state machine table/prose
+      # agreement, state machine behaviour, and a deterministic end-to-end
+      # simulation of a whole match. All must pass. A spec that cannot be run
+      # is not a spec — and a spec that cannot complete a match is not one either.
+      - name: Validate MM/1 spec
+        run: node spec/mm/all-checks.mjs
+
+      - name: Validate JSON artifacts parse
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('spec/mm/registry.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('spec/mm/schema.json','utf8'))"
+          node -e "JSON.parse(require('fs').readFileSync('spec/mm/statemachine.json','utf8'))"
