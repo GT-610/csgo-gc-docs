@@ -3,7 +3,7 @@
 GC Matchmaking (GCMM) connects real legacy CS:GO clients to an already-configured dedicated server through an external coordinator. The protocol identifier is `gcmm/1`. It uses authenticated Source RCON for coordination and preserves the game's native ACCEPT dialog, readiness checks, and automatic server connection.
 
 ::: warning Validation scope
-The productized GCMM API and Python reference coordinator were revalidated with one real account on build 1575 on November 10, 2026: the user clicked ACCEPT and the client automatically joined `de_dust2`. Ten real clients and production distributed matchmaking have not been validated. Multi-client simulation verifies coordinator rules, not ten real players. Use `--players 1 --once` explicitly for a single-account smoke run.
+On Windows x86 build 1575, one real player clicked ACCEPT and automatically joined `de_dust2` with both the direct coordinator (November 10, 2026) and the experimental companion (December 12, 2026). The companion test used **two providers but only one SRCDS**. It did not validate two independent game servers, ten live players or production failover.
 :::
 
 ## What you need
@@ -82,9 +82,15 @@ Set `GCMM_CLIENT_PASSWORD` locally and run `python examples/gcmm/player.py playe
 
 Only one offer can hold a local lease. The other connections close. **You still click ACCEPT yourself.** If the winner disappears before native reservation, the companion can resume searching. After reservation, a pre-commit failure cancels the search; start a new one in the game. A lost final notification alone does not undo a commit. `--once` exits after a confirmed handoff. Loopback tests use a real ClientGC with simulated server stages; they are not a live multiplayer validation.
 
+### Testing on one machine
+
+Keep Steam running and launch the **client** with `-steam`, not `-insecure`. Keep GC RCON on loopback. For the **game UDP address**, use the server's reachable LAN IPv4 and port in both the provider's `game.address` and the player's `games` list. For direct coordination, use that address with `--game-address`.
+
+In two local runs with `127.0.0.1:27016` as the game address, “Confirming match” ended after about 21 seconds without an ACCEPT dialog. The LAN address worked on the same machine. This is a troubleshooting lead, not a general ban on loopback. `Native stage >= 1: 0/1` means the server has not recorded the client's check-in. `1/1` with `Native ACCEPT: 0/1` means it has checked in but the server has not recorded acceptance. Increasing `--accept-timeout` does not extend the engine's reservation.
+
 ## Run a single-account smoke test
 
-From the main repository root, set passwords in environment variables. With PowerShell 7:
+For this test, use the direct coordinator **instead of** the companion. From the main repository root, set passwords in environment variables. With PowerShell 7:
 
 ```powershell
 $env:GCMM_SERVER_PASSWORD = Read-Host 'Server RCON password' -MaskInput

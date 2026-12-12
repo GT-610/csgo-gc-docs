@@ -25,11 +25,11 @@ The profile has these invariants:
 - Repeated commands for the same owner are idempotent; stale owners and replacements are rejected.
 - The current native server adapter fails closed unless the exact Windows x86 build 1575 engine is discovered and verified.
 
-The current runtime validation is one real account using the productized API and reference coordinator on build 1575. Ten real clients and production distributed matchmaking remain separate acceptance work.
+Both the direct coordinator and the two-provider companion have been tested on build 1575 with one real account and one SRCDS. Ten real clients and production distributed matchmaking remain separate acceptance work.
 
 ## Transport contract
 
-GCMM uses the existing authenticated Source RCON binary transport. It does not introduce HTTP, WebSocket, TLS session discovery, a new socket, or a new protobuf message.
+The `gcmm/1` endpoints use the existing authenticated Source RCON transport, with no new GC listener or protobuf message. The optional `gcmm-provider/1` TLS connection runs only between the companion and provider.
 
 RCON commands are case-insensitive, while key names are lowercase. The client-side tokenizer is reused for client commands; server command parsing is strict. An authenticated command has one response. The Source RCON length field is limited to 4096 bytes; request ID, packet type and two terminators leave **4086 UTF-8 bytes for the complete response body**, including `OK ` or `ERR `. An oversized GCMM response must fail with a short error such as `ERR response_too_large ...`, rather than truncate an `OK` JSON object.
 
@@ -302,6 +302,8 @@ The implementation test suite covers command construction, field validation, ide
 - native queue consumption and automatic entry into `de_dust2`;
 - no manual `connect` command.
 
-Those facts establish the single-account path only. Ten real clients, full party behavior, production discovery, result reporting, retries across coordinator failure, and distributed failover are future validation work.
+On December 12, 2026, one real account searched two local mTLS providers sharing one SRCDS on Windows x86 build 1575. The companion selected B (priority 20) over A (10) and closed A's stream. Only B reserved the server. The client received one `9107`; the server reported stages `0 → 1 → 2`, with the player's native ACCEPT click between stages 1 and 2. B committed only after stage 2. The client received `9110`, connected automatically and reached `INGAME` on `de_dust2`. The client log confirmed entry independently of the companion's `done` notification.
+
+This verifies single-account arbitration, not allocation across two independent game servers. In deployment, assign each SRCDS to only one provider: slot retirement is local to that process. Ten real clients, full party behavior, production discovery, result reporting, retries across coordinator failure, and distributed failover remain unverified.
 
 For installation and command examples, see [GCMM Protocol](/user/gcmm).
