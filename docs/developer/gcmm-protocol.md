@@ -80,6 +80,8 @@ These operations are serialized on the GC worker. If a stop is processed before 
   "steam_id": "76561198265685624",
   "account_id": 305419896,
   "search_id": "12",
+  "nonce": "7123456789012345678",
+  "leased": false,
   "phase": "searching",
   "request": {
     "account_ids": [305419896],
@@ -90,9 +92,23 @@ These operations are serialized on the GC worker. If a stop is processed before 
 }
 ```
 
-`phase` is `idle`, `searching`, `reserved`, or `committed`. While a reservation is held, `reservation` contains `reservationid`, `match_id`, `accounts`, `ip`, `port`, `map`, `game_type`, and `serverid`. The initial idle search ID is the decimal string `"0"`; mutation commands require a nonzero current owner. Search IDs are monotonic within a process, not globally across process restarts.
+`phase` is `idle`, `searching`, `claimed`, `reserved`, or `committed`. While a reservation is held, `reservation` contains `reservationid`, `match_id`, `accounts`, `ip`, `port`, `map`, `game_type`, and `serverid`. The initial idle search ID is the decimal string `"0"`; mutation commands require a nonzero current owner. Search IDs are monotonic within a process, not globally across process restarts.
 
 A coordinator must poll this API instead of parsing diagnostic logs.
+
+### Optional client lease
+
+```text
+gcmm_claim search_id=N nonce=N lease=N [ttl_ms=N]
+gcmm_drop search_id=N nonce=N lease=N
+```
+
+`gcmm_status` adds a decimal `nonce` string and a `leased` boolean, never the lease value. A new search gets a random nonce; zero disables claims. The local companion supplies a fresh nonzero uint64 `lease`. On the GC worker, **only one** claim can move `searching` to `claimed`. No native message is emitted. A competing claim returns `conflict`; repeating the same claim while claimed succeeds without extending its deadline.
+
+While leased, append **both** `nonce=N lease=N` to every client reserve, commit and cancel below. Omission, mismatch or use after release returns `stale_lease`; a superseded search returns `stale_search`. Without a claim, use the original commands without those two fields. Never run both controllers on one client. This is concurrency control, not a substitute for protecting RCON.
+
+- The monotonic deadline starts at claim, not reserve. `ttl_ms` is 100–110000 (default 110000). The provisional claim lasts at most 15 seconds or the remaining TTL, whichever is shorter. `gcmm_drop` or provisional expiry rotates the nonce and restores `searching` without changing the search ID or emitting native messages.
+- After reserve, drop is invalid. Expiry before commit cancels to `idle` with 9104 state 0 and a clean Hello, even without polling. A successful commit disarms the timer but retains ownership for explicit rollback. A leased cancel consumes the lease; a late retry is stale.
 
 ### Client reserve
 
@@ -130,7 +146,7 @@ Once accepted, the client sends the complete `9110.ongoingmatch`, enters `commit
 gcmm_cancel search_id=N
 ```
 
-An explicit search ID is mandatory. Cancellation clears reserved or committed state, sends matchmaking state 0, and sends a complete hello without GCMM ongoing data. Repeating cancellation for the current cancelled owner is idempotent. A successful legacy `mm_abandon` also clears the held GCMM match. The diagnostic `mm_*` commands are outside this contract.
+An explicit search ID is mandatory. Cancellation clears reserved or committed state, sends matchmaking state 0, and sends a complete hello without GCMM ongoing data. Repeating an **unleased** cancellation for the current cancelled owner is idempotent. A leased cancellation invalidates the lease, so confirm a lost reply with `gcmm_status` rather than replaying it. A successful legacy `mm_abandon` also clears the held GCMM match. The diagnostic `mm_*` commands are outside this contract.
 
 ## Server state and commands
 
@@ -244,6 +260,30 @@ Its default target is ten players. `--players 1` is an explicit local smoke prof
 9. never auto-accept and never fabricate accounts.
 
 With `--once`, a successful run verifies the committed state and leaves the successful native reservation in place for the clients to connect. In continuous mode, the coordinator waits for server availability and the next cohort after success; it does not manage the full match or end-of-match lifecycle. A coordinator's mock or multi-client simulation can test command ordering and failure handling, but it is not a ten-real-client acceptance claim.
+
+## Independent provider profile (`gcmm-provider/1`)
+
+This optional protocol runs **between Python processes**, not in either GC. Each side controls only its own loopback `gcmm/1` endpoint. There is no provider-to-provider connection. The reference provider matches distinct registered solo accounts to 1–32 preconfigured servers, using at most one live search per account. The player runs one outbound connection per enabled source.
+
+Use mutually authenticated TLS 1.2+ over TCP. Verify the provider hostname and certificate chain. The provider checks the SHA-256 fingerprint of the presented leaf against an out-of-band certificate-to-account mapping. One connection carries one search. Each frame is one UTF-8 JSON object terminated by LF, at most 8192 bytes including LF. Reject duplicate or unexpected keys, non-integer numbers, wrong types, out-of-order messages and mismatched identifiers. Do not pipeline requests. The provider allows four seconds per exchange.
+
+Every frame carries `protocol:"gcmm-provider/1"`, `type` and a fresh per-connection player `ticket` echoed throughout. Starting with `offer`, both sides also include the same provider-generated `offer` ID. Both tokens are 32 lowercase hex digits. The table lists **additional** fields. Account IDs are nonzero uint32 numbers. Cookie and match ID are nonzero uint64 hex strings; `serverid` is a nonzero uint64 decimal string.
+
+| Sender | Type | Additional fields and rules |
+| --- | --- | --- |
+| Player | `search` | `account`, `game_type`, `version`, `players` (1–64), `games` (1–32 distinct `{address,map}` pairs; canonical unicast IPv4:port and the client map rules). |
+| Provider → player | `poll` → `queued` | No fields. Closing the connection withdraws the queued search. |
+| Provider | `offer` | `game`, `game_type`, `version`, `players`, `ttl_ms` (1–4000). The game must be allowed for this source, version and size exact, and both game types competitive. |
+| Player | `claimed` | No fields. Only after a successful local claim while the offer is live. This is **not** ACCEPT. |
+| Provider → player | `check` → `claimed` or `state` | Before prepare, confirm the claim. Afterwards return `phase`, `reservationid`, `match_id`, `accounts` from verified local state. |
+| Provider → player | `prepare` → `reserved` | Only `reservationid`, `match_id`, `serverid`, `accounts` (exact size, unique, including self). Reconstruct the client reserve locally from the selected game and local owner. Reply without extra fields. |
+| Provider → player | `commit` → `committed` | Only the prepared `reservationid` and `match_id`. Reply without extra fields. |
+| Provider | `done` | No fields. Sent after committed states and server ownership have been checked. |
+| Provider → player | `abort` → `aborted` | No fields. Drop a claim or cancel the owned reservation, including explicit partial-commit rollback. |
+
+The player collects offers for 150 ms after the first valid one, discards expired offers, then picks highest local priority (configuration order breaks ties). Failed sources retry independently. A selection closes the other streams. Neither RCON credentials nor `search_id`, `nonce`, `lease`, arbitrary commands or readiness stages travel on this wire.
+
+The provider must see `active:false`, `stale:false` and confirm all claims before requesting a native reservation. It then uses the same server-first transaction and final stage checks as the direct coordinator. **The player trusts the selected provider to enforce that gate**; TLS authenticates the peer, not the truth of its server observation. On loss, reconcile local status instead of replaying mutations: drop before prepare, cancel while reserved, preserve a committed handoff on ambiguous loss. Retire a slot after success or any uncertain commit until an operator verifies it is empty. Loopback tests simulate SRCDS stages, not human clicks.
 
 ## Error and ownership behavior
 

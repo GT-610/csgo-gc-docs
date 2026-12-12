@@ -44,6 +44,44 @@ GCMM 默认关闭，与 RCON 独立。还需单独启用并配置 RCON：
 
 游戏地址（如 `203.0.113.121:27016`）必须对所有玩家可达。设置 GC RCON 地址不会改变原生游戏服务器地址。周边设置见[配置](/zh/user/configuration)、[RCON](/zh/user/rcon)和[服务器安装](/zh/user/server_installation)。
 
+## 同时搜索多个独立社区（实验性）
+
+玩家只需运行**一个本地助手**，不必向社区开放客户端控制端口。每个启用的服务方（Provider）都能看到你的账号 ID、请求的竞技模式、版本、人数及你为它配置的游戏列表。各社区独立凑齐名单，不合并玩家池，不共享段位或封禁，也不需要中心目录。不要同时用 `coordinator.py` 管理同一客户端。
+
+两端的 GC RCON 都只绑定 `127.0.0.1`。玩家只需能访问服务方的 TLS 监听端口和游戏 UDP 端口。使用支持 `ssl.VERIFY_X509_PARTIAL_CHAIN` 的 Python 3.10+。以下为**单人冒烟测试**，请替换示例地址和账号 ID。证书路径相对于各自的 JSON 文件。
+
+**社区运营者：**配置域名匹配的服务端证书和私钥。通过其他可信方式核实每位玩家的账号，再按十进制账号 ID 登记其客户端公钥证书。证书只能证明登记关系，不能证明 Steam 账号归属。不要交换私钥。东区的 `provider.json` 示例：
+
+```json
+{
+  "listen": "0.0.0.0:47443", "certificate": "east.pem", "private_key": "east.key",
+  "accounts": {"305419896": "alice-east.pem"}, "players": 1,
+  "servers": [{"rcon_port": 37015, "game": {"address": "203.0.113.10:27015", "map": "de_dust2"}}]
+}
+```
+
+在服务器本机设置 `GCMM_SERVER_PASSWORD`，与已配置的 SRCDS 同机运行 `python examples/gcmm/provider.py provider.json`。西区使用自己的证书、账号登记和游戏地址单独部署。正常对局可在两端都省略 `players`（默认 10），并登记足够多的不同玩家。交接成功或结果不确定时，对应服务器槽位都会停用。确认比赛结束且服务器已空，再重新启用。
+
+**玩家：**通过可信渠道获取服务方的 CA，或省略 `ca` 使用系统信任库。建议为不同服务方使用不同的客户端密钥对。请在本机保护私钥文件，示例程序不会交互式询问密钥口令。`player.json` 示例：
+
+```json
+{
+  "rcon_port": 37016,
+  "providers": [
+    {"name": "East", "address": "east.example.org:47443", "priority": 20, "players": 1,
+     "ca": "east-ca.pem", "certificate": "alice-east.pem", "private_key": "alice-east.key",
+     "games": [{"address": "203.0.113.10:27015", "map": "de_dust2"}]},
+    {"name": "West", "address": "west.example.org:47443", "priority": 10, "players": 1,
+     "ca": "west-ca.pem", "certificate": "alice-west.pem", "private_key": "alice-west.key",
+     "games": [{"address": "203.0.113.11:27015", "map": "de_inferno"}]}
+  ]
+}
+```
+
+在本机设置 `GCMM_CLIENT_PASSWORD`，运行 `python examples/gcmm/player.py player.json --once`，然后在游戏里单排竞技。助手并行连接 1–16 个启用的服务方；设置 `"enabled": false` 可停用某个源。收到首个有效提议后，助手再等 150 毫秒，优先选择本地 `priority` 较高的源，同分时按配置顺序选择。只接受列表中明确指定的地址和地图组合，不从原生搜索掩码推导地图。请只选择你信任其会核实服务器实际准备状态的社区。
+
+同一时间只有一个提议能获得本地租约，其余连接随即关闭。**仍须由你亲自点击 ACCEPT。** 如果选中的服务方在原生预约前断线，助手可恢复搜索。预约后、提交前失败则取消搜索，需要在游戏中重新开始。仅丢失最终通知不会撤销已提交的比赛。`--once` 在确认交接后退出。回环测试使用真实 ClientGC 和模拟服务器阶段，不能替代多人实机验收。
+
 ## 运行单账号冒烟验证
 
 从主仓库根目录运行，先通过环境变量提供密码。PowerShell 7 示例：
@@ -106,9 +144,9 @@ python examples/gcmm/coordinator.py `
 
 ## 状态和命令参考
 
-已认证客户端端点提供 `gcmm_status`、`gcmm_reserve`、`gcmm_commit` 和 `gcmm_cancel`。服务器端点提供 `gcmm_status`、`gcmm_reserve` 和 `gcmm_release`。各角色的参数见[开发者协议](/zh/developer/gcmm-protocol)。
+已认证客户端端点提供 `gcmm_status`、`gcmm_claim`、`gcmm_drop`、`gcmm_reserve`、`gcmm_commit` 和 `gcmm_cancel`。服务器端点提供 `gcmm_status`、`gcmm_reserve` 和 `gcmm_release`。各角色的参数见[开发者协议](/zh/developer/gcmm-protocol)。
 
-客户端阶段为 `idle`、`searching`、`reserved` 和 `committed`。每次有效的新原生 9101 搜索都会创建新的进程内 `search_id`。普通原生 9102 清理提交前状态；提交后的普通连接交接会保留持有比赛。**明确的原生放弃（`9102.abandon != 0`）会清除它**；所有者匹配的 `gcmm_cancel`、成功的诊断 `mm_abandon` 及新搜索也会清除。普通 Hello 刷新保留已有 committed 比赛，不会恢复已经清除的比赛。
+客户端阶段为 `idle`、`searching`、可选的 `claimed`、`reserved` 和 `committed`。每次有效的新原生 9101 搜索都会创建新的进程内 `search_id`。普通原生 9102 清理提交前状态；提交后的普通连接交接会保留持有比赛。**明确的原生放弃（`9102.abandon != 0`）会清除它**；所有者匹配的 `gcmm_cancel`、成功的诊断 `mm_abandon` 及新搜索也会清除。普通 Hello 刷新保留已有 committed 比赛，不会恢复已经清除的比赛。
 
 成功命令返回 `OK ` 加 JSON，包含 `protocol:"gcmm/1"` 和端点的 `role`。错误为 `ERR <stable_code> <message>`。JSON 中 uint64 标识使用字符串：搜索/request ID 为十进制，cookie/match ID 为十六进制，账号 ID 为 uint32 数字。未知键、重复键、溢出、过期所有者及冲突替换会被拒绝。
 

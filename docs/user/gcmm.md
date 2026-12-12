@@ -44,6 +44,44 @@ Use a separate server RCON port, for example `37015`. Restart each process after
 
 The game address, such as `203.0.113.121:27016`, must be reachable by all players. Setting the GC RCON address does not change the native game server address. See [configuration](/user/configuration), [RCON](/user/rcon), and [server installation](/user/server_installation) for the surrounding setup.
 
+## Search independent communities (experimental)
+
+Instead of giving a coordinator access to your client, run **one local companion**. Each enabled provider sees your account ID, requested competitive mode, version, player count and allowed games for that provider. It builds its own roster. Providers do not pool players or share rankings or bans. No central directory is required. Do not run `coordinator.py` against the same client at the same time.
+
+Keep both GC RCON listeners on `127.0.0.1`. Only the provider's TLS listener and game UDP port need to be reachable by players. Use Python 3.10+ with `ssl.VERIFY_X509_PARTIAL_CHAIN`. The following **one-player smoke example** uses placeholder addresses and account ID. Replace them before use; paths are relative to each JSON file.
+
+**Operator:** configure a server certificate valid for the provider hostname and a private key. Verify each player's account out of band and register their public client certificate under its decimal account ID. A certificate authenticates the registration, not Steam ownership. Never exchange private keys. Example `provider.json` for East:
+
+```json
+{
+  "listen": "0.0.0.0:47443", "certificate": "east.pem", "private_key": "east.key",
+  "accounts": {"305419896": "alice-east.pem"}, "players": 1,
+  "servers": [{"rcon_port": 37015, "game": {"address": "203.0.113.10:27015", "map": "de_dust2"}}]
+}
+```
+
+Set `GCMM_SERVER_PASSWORD` locally and run `python examples/gcmm/provider.py provider.json` alongside the configured SRCDS. West runs separately with its own certificates, registrations and game address. For normal play omit `players` on both sides (default 10) and register enough distinct players. Each server slot retires after a successful or uncertain handoff. Verify that the match has ended and the server is empty before restarting it.
+
+**Player:** obtain the provider's CA through a trusted channel, or omit `ca` to use system trust. Use a separate client key pair per provider. Protect private key files locally; the example does not prompt for passphrases. Example `player.json`:
+
+```json
+{
+  "rcon_port": 37016,
+  "providers": [
+    {"name": "East", "address": "east.example.org:47443", "priority": 20, "players": 1,
+     "ca": "east-ca.pem", "certificate": "alice-east.pem", "private_key": "alice-east.key",
+     "games": [{"address": "203.0.113.10:27015", "map": "de_dust2"}]},
+    {"name": "West", "address": "west.example.org:47443", "priority": 10, "players": 1,
+     "ca": "west-ca.pem", "certificate": "alice-west.pem", "private_key": "alice-west.key",
+     "games": [{"address": "203.0.113.11:27015", "map": "de_inferno"}]}
+  ]
+}
+```
+
+Set `GCMM_CLIENT_PASSWORD` locally and run `python examples/gcmm/player.py player.json --once`. Start a solo competitive search in the game. The companion contacts 1–16 enabled providers in parallel; set `"enabled": false` to exclude a source. The first valid offer opens a 150 ms window. Highest local priority wins, then configuration order. Only listed address/map pairs qualify; the native search mask is not decoded into a map list. Select only communities you trust to check their server's actual readiness.
+
+Only one offer can hold a local lease. The other connections close. **You still click ACCEPT yourself.** If the winner disappears before native reservation, the companion can resume searching. After reservation, a pre-commit failure cancels the search; start a new one in the game. A lost final notification alone does not undo a commit. `--once` exits after a confirmed handoff. Loopback tests use a real ClientGC with simulated server stages; they are not a live multiplayer validation.
+
 ## Run a single-account smoke test
 
 From the main repository root, set passwords in environment variables. With PowerShell 7:
@@ -106,9 +144,9 @@ Concurrent preparation avoids serializing ten slow client commands inside the na
 
 ## State and command reference
 
-The authenticated client endpoint exposes `gcmm_status`, `gcmm_reserve`, `gcmm_commit`, and `gcmm_cancel`. The server endpoint exposes `gcmm_status`, `gcmm_reserve`, and `gcmm_release`. Their role-specific arguments are described in the [developer protocol contract](/developer/gcmm-protocol).
+The authenticated client endpoint exposes `gcmm_status`, `gcmm_claim`, `gcmm_drop`, `gcmm_reserve`, `gcmm_commit`, and `gcmm_cancel`. The server endpoint exposes `gcmm_status`, `gcmm_reserve`, and `gcmm_release`. Their role-specific arguments are described in the [developer protocol contract](/developer/gcmm-protocol).
 
-Client phases are `idle`, `searching`, `reserved`, and `committed`. Every valid new native 9101 search creates a new per-process `search_id`. A normal native 9102 clears pre-commit state; after commit, a normal connection handoff preserves the held match. **An explicit native abandon (`9102.abandon != 0`) clears it**, as do an owner-matched `gcmm_cancel`, a successful diagnostic `mm_abandon`, and a new search. Ordinary Hello refreshes preserve an existing committed match and do not restore a cleared one.
+Client phases are `idle`, `searching`, optional `claimed`, `reserved`, and `committed`. Every valid new native 9101 search creates a new per-process `search_id`. A normal native 9102 clears pre-commit state; after commit, a normal connection handoff preserves the held match. **An explicit native abandon (`9102.abandon != 0`) clears it**, as do an owner-matched `gcmm_cancel`, a successful diagnostic `mm_abandon`, and a new search. Ordinary Hello refreshes preserve an existing committed match and do not restore a cleared one.
 
 Successful commands return `OK ` followed by JSON with `protocol:"gcmm/1"` and the endpoint's `role`. Errors use `ERR <stable_code> <message>`. JSON uint64 identities are strings: search/request IDs are decimal, cookies/match IDs are hexadecimal, and account IDs are uint32 numbers. Unknown keys, duplicate keys, overflow, stale owners, and conflicting replacements are rejected.
 

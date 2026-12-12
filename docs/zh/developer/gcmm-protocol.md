@@ -80,6 +80,8 @@ ERR <stable_code> <message>
   "steam_id": "76561198265685624",
   "account_id": 305419896,
   "search_id": "12",
+  "nonce": "7123456789012345678",
+  "leased": false,
   "phase": "searching",
   "request": {
     "account_ids": [305419896],
@@ -90,9 +92,23 @@ ERR <stable_code> <message>
 }
 ```
 
-`phase` 为 `idle`、`searching`、`reserved` 或 `committed`。持有预约时，`reservation` 包含 `reservationid`、`match_id`、`accounts`、`ip`、`port`、`map`、`game_type` 和 `serverid`。初始 idle 搜索 ID 为十进制字符串 `"0"`，变更命令需要非零的当前所有者。搜索 ID 只在当前进程内单调递增，不在进程重启间保持全局单调。
+`phase` 为 `idle`、`searching`、`claimed`、`reserved` 或 `committed`。持有预约时，`reservation` 包含 `reservationid`、`match_id`、`accounts`、`ip`、`port`、`map`、`game_type` 和 `serverid`。初始 idle 搜索 ID 为十进制字符串 `"0"`，变更命令需要非零的当前所有者。搜索 ID 只在当前进程内单调递增，不在进程重启间保持全局单调。
 
 协调器必须轮询这个 API，而不是解析诊断日志。
+
+### 可选的客户端租约
+
+```text
+gcmm_claim search_id=N nonce=N lease=N [ttl_ms=N]
+gcmm_drop search_id=N nonce=N lease=N
+```
+
+`gcmm_status` 新增十进制字符串 `nonce` 和布尔值 `leased`，不返回租约值。每次新搜索生成随机 nonce；为零时禁止认领。本地助手另行生成非零的随机 uint64 `lease`。GC 工作线程只允许**一个**认领请求把 `searching` 改为 `claimed`，不发送原生消息。其他认领请求返回 `conflict`；在 `claimed` 期间重复同一认领会成功，但不延长时限。
+
+持有租约时，以下客户端预约、提交和取消命令都必须追加完整的 `nonce=N lease=N`。缺失、不匹配或释放后重用返回 `stale_lease`；搜索已被替换则返回 `stale_search`。未认领时继续使用不带这两个字段的原命令。不要让两种控制器同时管理同一客户端。租约解决并发冲突，不能替代 RCON 访问保护。
+
+- 从认领时而非预约时开始按单调时钟计时。`ttl_ms` 范围为 100–110000，默认 110000。临时认领最多持续 15 秒，且不超过总时限。`gcmm_drop` 或临时认领到期会更换 nonce，恢复 `searching`，不改变搜索 ID，也不发送原生消息。
+- 预约后不能再 drop。提交前到期时，即使无人轮询，也会发送状态为 0 的 9104 和不带比赛的 Hello，回到 `idle`。成功提交后停用定时器，但保留所有权以便明确回滚。带租约取消会消耗租约，迟到的重试会被拒绝。
 
 ### 客户端预约
 
@@ -130,7 +146,7 @@ gcmm_commit search_id=N reservationid=N match_id=N
 gcmm_cancel search_id=N
 ```
 
-必须显式提供 search ID。取消会清除 reserved 或 committed 状态，发送 matchmaking 状态 0，并发送不带 GCMM ongoing 数据的完整 hello。对当前已取消所有者重复取消时保持幂等。成功执行旧版 `mm_abandon` 也会清除持有的 GCMM 比赛。诊断 `mm_*` 命令不属于本契约。
+必须显式提供 search ID。取消会清除 reserved 或 committed 状态，发送 matchmaking 状态 0，并发送不带 GCMM ongoing 数据的完整 hello。对当前已取消所有者重复执行**无租约**取消时保持幂等。带租约的取消会使租约失效，若回执丢失，请用 `gcmm_status` 核实，不要重放命令。成功执行旧版 `mm_abandon` 也会清除持有的 GCMM 比赛。诊断 `mm_*` 命令不属于本契约。
 
 ## 服务器状态和命令
 
@@ -235,6 +251,30 @@ sequenceDiagram
 9. 不自动接受，也不创建伪造账号。
 
 使用 `--once` 成功完成时，协调器核对 committed 状态，并保留成功的原生预约供客户端连接。连续模式在成功后等待服务器可用和下一批 cohort；它不管理整场比赛或比赛结束生命周期。mock 或多客户端模拟可以测试命令顺序和失败处理，但不能作为十个真实客户端的验收结论。
+
+## 独立服务方协议（`gcmm-provider/1`）
+
+这套可选协议运行在**两个 Python 进程之间**，不在 GC 内运行。两端只控制各自的本机回环 `gcmm/1` 端点。服务方之间不互连。参考服务方把已登记的不同单排账号分配给 1–32 台预先配置的服务器，每个账号在同一服务方最多保留一次在线搜索。玩家助手为每个启用的源建立一条出站连接。
+
+在 TCP 上使用双向认证的 TLS 1.2+。玩家验证服务方主机名和证书链。服务方按预先核实的证书与账号映射，校验对端叶证书的 SHA-256 指纹。每条连接只承载一次搜索。每帧是以 LF 结尾的单个 UTF-8 JSON 对象，含 LF 最多 8192 字节。拒绝重复键、未知键、非整数数值、错误类型、乱序消息和不匹配的标识。不并发发送多条待响应请求。服务方每次请求和响应的总时限为 4 秒。
+
+每帧都携带 `protocol:"gcmm-provider/1"`、`type` 和玩家为该连接新生成并在后续帧中原样携带的 `ticket`。从 `offer` 开始，双方还必须携带服务方生成的同一个 `offer` ID。两个标识均为 32 位小写十六进制字符串。下表只列**额外字段**。账号 ID 为非零 uint32 数字。cookie 和 match ID 为非零 uint64 十六进制字符串；`serverid` 为非零 uint64 十进制字符串。
+
+| 发送方 | 类型 | 额外字段和要求 |
+| --- | --- | --- |
+| 玩家 | `search` | `account`、`game_type`、`version`、`players`（1–64）、`games`（1–32 个不同的 `{address,map}` 组合，地址为规范的单播 IPv4:端口，地图沿用客户端规则）。 |
+| 服务方 → 玩家 | `poll` → `queued` | 无额外字段。关闭连接即撤回排队请求。 |
+| 服务方 | `offer` | `game`、`game_type`、`version`、`players`、`ttl_ms`（1–4000）。游戏组合须在该源的允许列表内，版本和人数须完全一致，双方游戏类型都须为竞技。 |
+| 玩家 | `claimed` | 无额外字段。只能在提议有效期内成功获得本地租约后发送。**不代表已点击 ACCEPT。** |
+| 服务方 → 玩家 | `check` → `claimed` 或 `state` | 准备前确认认领；之后根据核实的本地状态返回 `phase`、`reservationid`、`match_id`、`accounts`。 |
+| 服务方 → 玩家 | `prepare` → `reserved` | 只发送 `reservationid`、`match_id`、`serverid`、`accounts`（人数一致、无重复、包含本人）。助手用选定的游戏组合和本地所有权重建客户端预约。回复无额外字段。 |
+| 服务方 → 玩家 | `commit` → `committed` | 只发送准备时的 `reservationid` 和 `match_id`。回复无额外字段。 |
+| 服务方 | `done` | 无额外字段。核实提交状态和服务器所有权后发送。 |
+| 服务方 → 玩家 | `abort` → `aborted` | 无额外字段。释放临时认领，或取消本次预约，包括明确要求回滚部分提交的情况。 |
+
+助手收到首个有效提议后再收集 150 毫秒，排除过期提议，选择本地优先级最高的源，同分时按配置顺序选择。各源独立重试。选定后关闭其余连接。协议不传输 RCON 凭据、`search_id`、`nonce`、`lease`、任意命令或准备阶段。
+
+服务方必须看到 `active:false`、`stale:false` 并确认全员认领，才能发起原生预约。此后与直连协调器共用先预约服务器、提交前复核全员阶段的事务。**玩家仍需信任选定的服务方会执行上述检查**；TLS 只能认证对端，不能证明其报告的服务器状态属实。断线后核对本地状态，不重放变更：准备前释放认领，已预约则取消，已提交但结果不确定时保留交接。交接成功或提交结果不确定时停用该槽位，直至运营者确认空服。回环测试模拟 SRCDS 阶段，不代表真实玩家点击。
 
 ## 错误和所有权行为
 
